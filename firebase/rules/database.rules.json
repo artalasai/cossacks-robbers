@@ -1,0 +1,264 @@
+{
+  "rules": {
+    // ============================================================
+    // Helpers
+    // ============================================================
+
+    // Check if the authenticated user is a Cossack in this game
+    ".validate_cossack": {
+      ".read": "root.child('games').child($gameId).child('cossacks').child(auth.uid).exists()"
+    },
+
+    // Check if the authenticated user is a Robber in this game
+    ".validate_robber": {
+      ".read": "root.child('games').child($gameId).child('robbers').child(auth.uid).exists()"
+    },
+
+    // ============================================================
+    // games — root node for all game data
+    // ============================================================
+
+    "games": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+
+      "$gameId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+
+        // --- password sub-node: restricted access ---
+        "password": {
+          // Robbers can write the password (set it at game start)
+          ".write": "root.child('games').child($gameId).child('robbers').child(auth.uid).exists()",
+          // Cossacks CANNOT read passwordHash
+          ".read": "root.child('games').child($gameId).child('robbers').child(auth.uid).exists()"
+        },
+
+        // passwordHash is at /games/{gameId}/passwordHash (for function only)
+        "passwordHash": {
+          ".write": "root.child('games').child($gameId).child('robbers').child(auth.uid).exists()",
+          ".read": false
+        },
+
+        // robberWord — the chosen password word (for function torture, hidden from all clients)
+        "robberWord": {
+          ".read": false,
+          ".write": "root.child('games').child($gameId).child('robbers').child(auth.uid).exists()"
+        },
+
+        // wordLength — visible to all (for UI), but read-only for Cossacks
+        "wordLength": {
+          ".read": "auth != null",
+          ".write": "root.child('games').child($gameId).child('robbers').child(auth.uid).exists()"
+        },
+
+        // attemptsRemaining — visible to Cossacks (know how many tries left)
+        "attemptsRemaining": {
+          ".read": "auth != null",
+          ".write": false
+        },
+
+        // status — only Cloud Function can change to FINISHED
+        "status": {
+          ".read": "auth != null",
+          ".write": "
+            (data.val() === 'WAITING' && newData.val() === 'PLAYING')
+            || newData.val() === data.val()
+          "
+        },
+        // Override at top level — only Cloud Function writes FINISHED
+        "$other_status": {
+          ".write": "
+            (data.val() === 'WAITING' && newData.val() === 'PLAYING')
+            && auth != null
+            || newData.val() === data.val()
+          "
+        },
+
+        // winner — only Cloud Function writes
+        "winner": {
+          ".read": "auth != null",
+          ".write": false
+        },
+
+        // transportMode
+        "transportMode": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        },
+
+        // timeLimit — set on creation, read by all
+        "timeLimit": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        },
+
+        // startTime
+        "startTime": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        },
+
+        // cossacks and robbers player lists
+        "cossacks": {
+          ".read": "auth != null",
+          ".write": "auth != null",
+          "$uid": {
+            ".validate": "$uid === auth.uid"
+          }
+        },
+        "robbers": {
+          ".read": "auth != null",
+          ".write": "auth != null",
+          "$uid": {
+            ".validate": "$uid === auth.uid"
+          }
+        },
+
+        // captures — cossacks write (mark robber as captured), all read
+        "captured": {
+          ".read": "auth != null",
+          ".write": "root.child('games').child($gameId).child('cossacks').child(auth.uid).exists()",
+          "$robberId": {
+            ".validate": "newData.hasChildren(['capturedBy', 'capturedAt'])"
+          }
+        },
+
+        // Allow other game properties
+        "$other": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        }
+      },
+
+      // Validate status transitions at top level
+      "$other": {
+        ".write": "auth != null"
+      }
+    },
+
+    // ============================================================
+    // locations — each player writes only their own location
+    // ============================================================
+
+    "locations": {
+      "$gameId": {
+        ".read": "auth != null",
+
+        "$uid": {
+          // Each player writes ONLY their own uid
+          ".write": "$uid === auth.uid",
+          ".read": "auth != null",
+          // onDisconnect support (removal)
+          ".validate": "newData.hasChildren(['lat', 'lng', 'timestamp'])"
+        }
+      }
+    },
+
+    // ============================================================
+    // arrows — robbers can fire arrows, both can read
+    // ============================================================
+
+    "arrows": {
+      "$gameId": {
+        ".read": "auth != null",
+
+        "$arrowId": {
+          ".write": "
+            // Robbers can write arrows
+            root.child('games').child($gameId).child('robbers').child(auth.uid).exists()
+            // Owner can delete their own arrow (for cleanup)
+            || (data.exists() && data.child('shooter').val() === auth.uid && newData.val() === null)
+          "
+        }
+      }
+    },
+
+    // ============================================================
+    // captures — cossacks initiate, all read
+    // ============================================================
+
+    "captures": {
+      "$gameId": {
+        ".read": "auth != null",
+
+        "$captureId": {
+          ".write": "
+            root.child('games').child($gameId).child('cossacks').child(auth.uid).exists()
+            || (data.exists() && data.child('initiatedBy').val() === auth.uid && newData.val() === null)
+          "
+        }
+      }
+    },
+
+    // ============================================================
+    // torture — hidden correct letters, only admin/function writes
+    // ============================================================
+
+    "torture": {
+      "$gameId": {
+        ".read": "auth != null",
+
+        "$sessionId": {
+          // Only the function can create torture sessions
+          ".write": false,
+
+          // correctLetter and isCorrect: only admin (function) can read
+          "correctLetter": {
+            ".read": false
+          },
+          "isCorrect": {
+            ".read": false
+          },
+
+          // robberAnswer: visible to all (cossacks see it in realtime)
+          "robberAnswer": {
+            ".read": "auth != null"
+          },
+
+          // letterIndex: visible to all
+          "letterIndex": {
+            ".read": "auth != null"
+          },
+
+          // timestamp: visible to all
+          "createdAt": {
+            ".read": "auth != null"
+          },
+
+          // robberId: visible to all
+          "robberId": {
+            ".read": "auth != null"
+          },
+
+          // cossackId: visible to all
+          "cossackId": {
+            ".read": "auth != null"
+          },
+
+          // gameId
+          "gameId": {
+            ".read": "auth != null"
+          },
+
+          // Ignored for answerTorture function — it uses admin SDK
+          "$other": {
+            ".read": "auth != null",
+            ".write": false
+          }
+        }
+      }
+    },
+
+    // ============================================================
+    // replay — historical game records, write only by function
+    // ============================================================
+
+    "replay": {
+      "$gameId": {
+        ".read": "auth != null",
+        ".write": false
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="game_location_channel_name">Игровая геолокация</string>
+    <string name="game_location_channel_desc">Статус-бар для отслеживания позиции в игре</string>
+    <string name="game_events_channel_name">События игры</string>
+    <string name="game_events_channel_desc">Уведомления о захвате, пытках и других игровых событиях</string>
+</resources>
